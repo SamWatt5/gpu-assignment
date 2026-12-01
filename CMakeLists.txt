@@ -33,6 +33,24 @@ function(copy_shaders TARGET)
   endif()
 endfunction()
 
+# Copy src/assets into an assets/ subdirectory next to the executable, so
+# textures can be loaded at runtime via a relative "assets/..." path.
+function(copy_assets TARGET)
+  set(ASSETS_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/assets")
+  if(EXISTS ${ASSETS_SRC_DIR})
+    set(STAMP_FILE "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}_assets.stamp")
+    add_custom_command(
+      OUTPUT ${STAMP_FILE}
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${ASSETS_SRC_DIR}
+              ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/assets
+      COMMAND ${CMAKE_COMMAND} -E touch ${STAMP_FILE}
+      DEPENDS ${ASSETS_SRC_DIR}
+      COMMENT "Copying assets for ${TARGET}")
+    add_custom_target(${TARGET}_copy_assets DEPENDS ${STAMP_FILE})
+    add_dependencies(${TARGET} ${TARGET}_copy_assets)
+  endif()
+endfunction()
+
 # --- Auto-Download GLFW ---
 include(FetchContent)
 set(GLFW_BUILD_DOCS
@@ -83,3 +101,4 @@ add_executable(assignment WIN32 ${APP_SOURCES})
 target_link_libraries(assignment core_engine)
 
 copy_shaders(assignment)
+copy_assets(assignment)

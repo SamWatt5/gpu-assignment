@@ -15,7 +15,7 @@ using namespace std;
 /* Define the vertex attributes for vertex positions and normals.
 Make these match your application and vertex shader
 You might also want to add colours and texture coordinates */
-Sphere::Sphere(bool useTexture)
+SphereTex::SphereTex(bool useTexture)
 {
 	attribute_v_coord = 0;
 	attribute_v_colours = 1;
@@ -35,14 +35,14 @@ Sphere::Sphere(bool useTexture)
 	enableTexture = useTexture;
 }
 
-Sphere::~Sphere()
+SphereTex::~SphereTex()
 {
 }
 
 
 /* Make a sphere from two triangle fans (one at each pole) and triangle strips along latitudes */
 /* This version uses indexed vertex buffers for both the fans at the poles and the latitude strips */
-void Sphere::makeSphere(GLuint numlats, GLuint numlongs)
+void SphereTex::makeSphere(GLuint numlats, GLuint numlongs)
 {
 	GLuint i, j;
 	/* Calculate the number of vertices required in sphere */
@@ -142,7 +142,7 @@ void Sphere::makeSphere(GLuint numlats, GLuint numlongs)
 /* Define the vertex positions and texture coordinates for a sphere. 
   The array of vertices must have previously been created.
 */
-void Sphere::makeUnitSphere(GLfloat *pVertices, GLfloat *pTexCoords)
+void SphereTex::makeUnitSphere(GLfloat *pVertices, GLfloat *pTexCoords)
 {
 	GLfloat DEG_TO_RADIANS = 3.141592f / 180.f;
 	GLuint vnum = 0;
@@ -193,7 +193,7 @@ void Sphere::makeUnitSphere(GLfloat *pVertices, GLfloat *pTexCoords)
 }
 
 /* Draws the sphere form the previously defined vertex and index buffers */
-void Sphere::drawSphere(int drawmode)
+void SphereTex::drawSphere(int drawmode)
 {
 	GLuint i;
 

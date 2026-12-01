@@ -9,6 +9,7 @@
 
 /* Link to static libraries, could define these as linker inputs in the project
 settings instead if you prefer */
+#include "fog_particle.h"
 #include "tools/example_objects/quad_tex.h"
 #include <map>
 #ifdef _DEBUG
@@ -34,13 +35,19 @@ also includes the OpenGL extension initialisation*/
 // Include headers for our objects
 #include "tools/example_objects/quad_tex.h"
 #include "tools/example_objects/sphere.h"
+#include "tools/example_objects/sphere_tex.h"
+
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
 
 #include "cow.h"
 #include "ufo.h"
 
 GLuint program; /* Identifier for the shader program */
-GLuint vao;     /* Vertex array (Container) object. This is the index of the VAO
-                   that will be the container for our buffer objects */
+GLuint skybox_program;
+GLuint fog_program;
+GLuint vao; /* Vertex array (Container) object. This is the index of the VAO
+               that will be the container for our buffer objects */
 
 GLuint colourmode; /* Index of a uniform to switch the colour mode in the vertex
                       shader I've included this to show you how to pass in an
@@ -52,22 +59,25 @@ GLfloat angle_y, angle_inc_y, angle_z, angle_inc_z;
 GLfloat camera_facing_x, camera_facing_y, camera_facing_z;
 GLfloat camera_x, camera_y, camera_z;
 
-GLfloat light_pos_x, light_pos_y, light_pos_z;
-
 GLuint drawmode; // Defines drawing mode of sphere as points, lines or filled
                  // polygons
 GLuint numlats, numlongs; // Define the resolution of the sphere object
 
 /* Uniforms*/
 GLuint modelID, viewID, projectionID, emissiveID;
+GLuint skyboxTexID;
 GLuint colourmodeID;
-GLuint lightpositionID;
-GLuint beamlightposID;
-GLuint beamlightdirID;
-GLuint beamcolourID;
+GLuint moondirectionID;
+GLuint beamlightposID, fogBeamLightPosID;
+GLuint beamlightdirID, fogBeamLightDirID;
+GLuint beamcolourID, fogBeamColourID;
 
 vec3 beam_light_dir;
 vec3 beam_colour;
+
+GLuint skyModelID, skyViewID, skyProjectionID;
+GLuint fogViewID, fogProjectionID, fogSizeID;
+SphereTex skybox(true);
 
 GLfloat aspect_ratio; /* Aspect ratio of the window defined in the reshape
                          callback*/
@@ -84,10 +94,50 @@ GLfloat ufo_spin;
 GLfloat cow_spin;
 GLfloat cow_spin_speed;
 
+fog_particle *fog_particle_anim;
+GLfloat fog_speed;
+GLfloat fog_particle_maxdist;
+GLfloat fog_size;
+
+vec3 moon_direction;
+GLfloat moon_distance;
+GLfloat moon_radius;
+
 std::map<int, bool> keys;
 
 using namespace std;
 using namespace glm;
+
+bool load_texture(const char *filename, GLuint &texID, bool bGenMipmaps,
+                  bool flip = true) {
+  int width, height, nrChannels;
+
+  stbi_set_flip_vertically_on_load(flip);
+
+  unsigned char *data = stbi_load(filename, &width, &height, &nrChannels, 0);
+
+  if (data) {
+    int pixel_format = 0;
+    if (nrChannels == 3)
+      pixel_format = GL_RGB;
+    else
+      pixel_format = GL_RGBA;
+
+    glBindTexture(GL_TEXTURE_2D, texID);
+
+    glTexImage2D(GL_TEXTURE_2D, 0, pixel_format, width, height, 0, pixel_format,
+                 GL_UNSIGNED_BYTE, data);
+
+    if (bGenMipmaps) {
+      glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    stbi_image_free(data);
+    return true;
+  }
+
+  printf("stb_image loading error: filename=%s\n", filename);
+  return false;
+}
 
 // store dict of keys currently being pressed/held - this means you can hold
 // multiple buttons at once
@@ -152,19 +202,30 @@ void init(GLWrapper *glw) {
   camera_x = 0;
   camera_y = 0;
   camera_z = 5;
-  light_pos_x = 1;
-  light_pos_y = 1;
-  light_pos_z = -1;
   ufo_spin = 0;
   cow_spin = 0;
   cow_spin_speed = 0.5f;
   ufoSpinSpeed = ufo.rotationSpeed;
+  // Close to the default camera's forward direction (0,0,-1), with a slight
+  // upward offset so it reads as "up in the sky" rather than dead ahead -
+  // ~11 degrees off-axis, comfortably inside the 15 degree vertical half-FOV
+  moon_direction = normalize(vec3(0.2f, 0.2f, -1.0f));
+  moon_radius = 2.5f;
+  moon_distance = 40.f;
 
   // Generate index (name) for one vertex array object
   glGenVertexArrays(1, &vao);
 
   // Create the vertex array object and make it current
   glBindVertexArray(vao);
+
+  glActiveTexture(GL_TEXTURE0);
+
+  // skybox texture generated with https://tkte.ch/night-sky/
+  if (!load_texture("assets/night_skybox.png", skyboxTexID, true, false)) {
+    cout << "Fatal error loading texture: " << endl;
+    exit(0);
+  }
 
   /* Load and build the vertex and fragment shaders */
   try {
@@ -175,24 +236,71 @@ void init(GLWrapper *glw) {
     exit(0);
   }
 
+  try {
+    skybox_program = glw->LoadShader("skybox.vert", "skybox.frag");
+  } catch (exception &e) {
+    cout << "Caught exception: " << e.what() << endl;
+    cin.ignore();
+    exit(0);
+  }
+
+  try {
+    fog_program = glw->LoadShader("fog.vert", "fog.frag");
+  } catch (exception &e) {
+    cout << "Caught exception: " << e.what() << endl;
+    cin.ignore();
+    exit(0);
+  }
+
+  skyModelID = glGetUniformLocation(skybox_program, "model");
+  skyViewID = glGetUniformLocation(skybox_program, "view");
+  skyProjectionID = glGetUniformLocation(skybox_program, "projection");
+
+  fogViewID = glGetUniformLocation(fog_program, "view");
+  fogProjectionID = glGetUniformLocation(fog_program, "projection");
+  fogSizeID = glGetUniformLocation(fog_program, "size");
+  fogBeamLightPosID = glGetUniformLocation(fog_program, "beam_light_position");
+  fogBeamLightDirID = glGetUniformLocation(fog_program, "beam_light_direction");
+  fogBeamColourID = glGetUniformLocation(fog_program, "beam_colour");
+
+  glUseProgram(skybox_program);
+
+  int skyboxTexLoc = glGetUniformLocation(skybox_program, "skyboxTexture");
+  if (skyboxTexLoc >= 0)
+    glUniform1i(skyboxTexLoc, 0);
+  glUseProgram(0);
+
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                  GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
   /* Define uniforms to send to vertex shader */
   modelID = glGetUniformLocation(program, "model");
   colourmodeID = glGetUniformLocation(program, "colourmode");
   viewID = glGetUniformLocation(program, "view");
   projectionID = glGetUniformLocation(program, "projection");
-  lightpositionID = glGetUniformLocation(program, "light_position");
+  moondirectionID = glGetUniformLocation(program, "moon_direction");
   emissiveID = glGetUniformLocation(program, "emissive");
   beamlightposID = glGetUniformLocation(program, "beam_light_position");
   beamlightdirID = glGetUniformLocation(program, "beam_light_direction");
   beamcolourID = glGetUniformLocation(program, "beam_colour");
 
-  beam_colour = vec3(0.3f, 1.0f,
-                     0.5f); // change this to whatever colour you want the beam
+  beam_colour = vec3(0.3f, 1.0f, 0.5f);
 
   ground.makeQuad();
   ufo.makeUfo(numlats, numlongs, 8);
   cow.makeCow(numlats, numlongs);
   moon.makeSphere(numlats, numlongs);
+  skybox.makeSphere(numlats, numlongs);
+
+  fog_speed = 1.f;
+  fog_particle_maxdist = 1.f;
+  fog_particle_anim = new fog_particle(10000, fog_particle_maxdist, fog_speed);
+  fog_particle_anim->create();
+  fog_size = 50;
+  glEnable(GL_PROGRAM_POINT_SIZE);
 }
 
 /* Called to update the display. Note that this function is called in the event
@@ -211,17 +319,12 @@ void display() {
   /* Enable depth test  */
   glEnable(GL_DEPTH_TEST);
 
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-  /* Make the compiled shader program current */
-  glUseProgram(program);
+  glUseProgram(skybox_program);
 
   // Projection matrix : 30° Field of View, 4:3 ratio, display range : 0.1 unit
   // <-> 100 units
   mat4 projection = perspective(radians(30.0f), aspect_ratio, 0.1f, 100.0f);
 
-  vec3 light_pos = vec3(light_pos_x, light_pos_y, light_pos_z);
   vec3 beam_light_pos = vec3(x, y, z);
   vec3 beam_light_dir = vec3(0, -1, 0);
 
@@ -229,6 +332,7 @@ void display() {
   // adapted it to the project
   float camX = sin(camera_x) * camera_z;
   float camZ = cos(camera_x) * camera_z;
+
   // Camera matrix
   mat4 view =
       lookAt(vec3(camX, camera_y,
@@ -238,15 +342,53 @@ void display() {
              vec3(0, 1, 0) // Head is up (set to 0,-1,0 to look upside-down)
       );
 
-  // Send our projection and view uniforms to the currently bound shader
-  // I do that here because they are the same for all objects
+  stack<mat4> sky_model;
+  sky_model.push(translate(mat4(1.f), vec3(camX, camera_y, camZ)));
+
+  sky_model.push(sky_model.top());
+  {
+    sky_model.top() = scale(sky_model.top(), vec3(50.f));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, skyboxTexID);
+
+    glUniformMatrix4fv(skyModelID, 1, GL_FALSE, &sky_model.top()[0][0]);
+    glUniformMatrix4fv(skyViewID, 1, GL_FALSE, &view[0][0]);
+    glUniformMatrix4fv(skyProjectionID, 1, GL_FALSE, &projection[0][0]);
+
+    skybox.drawSphere(drawmode);
+  }
+  sky_model.pop();
+  glUseProgram(program);
+
   glUniform1ui(colourmodeID, colourmode);
   glUniformMatrix4fv(viewID, 1, GL_FALSE, &view[0][0]);
   glUniformMatrix4fv(projectionID, 1, GL_FALSE, &projection[0][0]);
-  glUniform3fv(lightpositionID, 1, &light_pos[0]);
+  glUniform3fv(moondirectionID, 1, &moon_direction[0]);
   glUniform3fv(beamlightposID, 1, &beam_light_pos[0]);
   glUniform3fv(beamlightdirID, 1, &beam_light_dir[0]);
   glUniform3fv(beamcolourID, 1, &beam_colour[0]);
+
+  // Draw moon in the shared sky_model stack, locked to the camera
+  sky_model.push(sky_model.top());
+  {
+    sky_model.top() =
+        translate(sky_model.top(), moon_direction * moon_distance);
+    sky_model.top() = scale(sky_model.top(), vec3(moon_radius));
+    glUniform3fv(emissiveID, 1, &vec3(1.0f, 1.0f, 1.0f)[0]);
+    glUniformMatrix4fv(modelID, 1, GL_FALSE, &sky_model.top()[0][0]);
+
+    moon.drawSphere(drawmode);
+    glUniform3fv(emissiveID, 1, &vec3(0.f)[0]);
+  }
+  sky_model.pop();
+
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+  /* Make the compiled shader program current */
+
+  // Send our projection and view uniforms to the currently bound shader
+  // I do that here because they are the same for all objects
 
   // Define our model transformation in a stack and
   // push the identity matrix onto the stack
@@ -300,23 +442,6 @@ void display() {
   }
   model.pop();
 
-  // Draw moon in scene at the light position - not in the correct position for
-  // now (its small and near the rest of scene) will also make this a
-  // directional light instead of positional - need to adapt shader
-  model.push(model.top());
-  {
-    model.top() =
-        translate(model.top(), vec3(light_pos_x, light_pos_y, light_pos_z));
-    model.top() = scale(model.top(), vec3(model_scale / 5.f, model_scale / 5.f,
-                                          model_scale / 5.f));
-    glUniform3fv(emissiveID, 1, &vec3(1.0f, 1.0f, 1.0f)[0]);
-    glUniformMatrix4fv(modelID, 1, GL_FALSE, &model.top()[0][0]);
-
-    moon.drawSphere(drawmode);
-    glUniform3fv(emissiveID, 1, &vec3(0.f)[0]);
-  }
-  model.pop();
-
   // draw ground at bottom of scene (green quad)
   model.push(model.top());
   {
@@ -332,6 +457,19 @@ void display() {
     ground.drawQuad(drawmode);
   }
   model.pop();
+
+  glUseProgram(fog_program);
+  glUniform1f(fogSizeID, fog_size);
+  glUniformMatrix4fv(fogViewID, 1, GL_FALSE, &view[0][0]);
+  glUniformMatrix4fv(fogProjectionID, 1, GL_FALSE, &projection[0][0]);
+  glUniform3fv(fogBeamLightPosID, 1, &beam_light_pos[0]);
+  glUniform3fv(fogBeamLightDirID, 1, &beam_light_dir[0]);
+  glUniform3fv(fogBeamColourID, 1, &beam_colour[0]);
+
+  glDepthMask(GL_FALSE);
+  fog_particle_anim->draw();
+  fog_particle_anim->animate();
+  glDepthMask(GL_TRUE);
 
   glDisableVertexAttribArray(0);
   glUseProgram(0);

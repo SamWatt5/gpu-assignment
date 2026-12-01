@@ -10,10 +10,10 @@
 #include <glm/glm.hpp>
 #include <vector>
 
-class Sphere {
+class SphereTex {
 public:
-  Sphere(bool useTexture = true);
-  ~Sphere();
+  SphereTex(bool useTexture = true);
+  ~SphereTex();
 
   void makeSphere(GLuint numlats, GLuint numlongs);
   void drawSphere(int drawmode);
