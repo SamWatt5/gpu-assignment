@@ -6,6 +6,7 @@
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec4 colour;
 layout(location = 2) in vec3 normal;
+layout(location = 3) in vec2 texcoord;
 
 // Uniform variables are passed in from the application
 // model matrix: local space => world space
@@ -18,6 +19,7 @@ uniform uint colourmode;
 out vec3 N;
 out vec4 P;
 out vec4 diffuse_colour;
+out vec2 ftexcoord;
 
 void main() {
   // this is just position, but homogenised to a vec4
@@ -42,6 +44,7 @@ void main() {
 
   N = n_matrix * normal;
   P = mv_matrix * position_h; // Calculate vertex position in eye space
+  ftexcoord = texcoord;
 
   gl_Position = projection * mv_matrix * position_h;
 }

@@ -1,6 +1,8 @@
 // Author: Sam Watts
 // Source file for cow object (for part 2 i will make this an actual cow model)
 #include "cow.h"
+#include "obj_loader.h"
+#include <iostream>
 
 Cow::Cow() {}
 
@@ -12,6 +14,18 @@ void Cow::makeCow(GLuint numlats, GLuint numlongs) {
   head.makeSphere(numlats, numlongs, vec4(1.f));
   leg.makeCylinder();
 }
+
+void Cow::makeCow(GLuint texID) {
+  cow_model.loadObject("assets/cow.obj", false);
+  if (!load_texture("assets/cow2.png", texID, true, true)) {
+    std::cout << "Fatal error loading texture: " << std::endl;
+    exit(0);
+  }
+}
+
+void Cow::drawCow() {}
+
+void Cow::drawCowModel(int drawmode) { cow_model.drawObject(drawmode); }
 
 // Draw Cow body on given model
 void Cow::drawCow(std::stack<mat4> &model, GLuint modelID, int drawmode) {

@@ -3,10 +3,12 @@
 #pragma once
 
 #include "glm/gtc/matrix_transform.hpp"
+#include "obj_loader.h"
 #include "tools/example_objects/cylinder.h"
 #include "tools/example_objects/sphere.h"
 #include "wrapper_glfw.h"
 #include <glm/glm.hpp>
+#include <iostream>
 using namespace glm;
 #include <stack>
 

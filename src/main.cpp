@@ -66,6 +66,10 @@ GLuint numlats, numlongs; // Define the resolution of the sphere object
 /* Uniforms*/
 GLuint modelID, viewID, projectionID, emissiveID;
 GLuint skyboxTexID;
+GLuint cowTexID;
+GLuint alienTexID;
+GLuint moonTexID;
+GLuint groundTexID;
 GLuint colourmodeID;
 GLuint moondirectionID;
 GLuint beamlightposID, fogBeamLightPosID;
@@ -84,10 +88,11 @@ GLfloat aspect_ratio; /* Aspect ratio of the window defined in the reshape
 GLuint numspherevertices;
 
 /* Global instances of our objects */
-Sphere moon;
+SphereTex moon(true);
 Ufo ufo;
 Cow cow;
-Quad ground(false);
+object_ldr alien;
+Quad ground(true);
 
 GLfloat ufoSpinSpeed;
 GLfloat ufo_spin;
@@ -107,37 +112,6 @@ std::map<int, bool> keys;
 
 using namespace std;
 using namespace glm;
-
-bool load_texture(const char *filename, GLuint &texID, bool bGenMipmaps,
-                  bool flip = true) {
-  int width, height, nrChannels;
-
-  stbi_set_flip_vertically_on_load(flip);
-
-  unsigned char *data = stbi_load(filename, &width, &height, &nrChannels, 0);
-
-  if (data) {
-    int pixel_format = 0;
-    if (nrChannels == 3)
-      pixel_format = GL_RGB;
-    else
-      pixel_format = GL_RGBA;
-
-    glBindTexture(GL_TEXTURE_2D, texID);
-
-    glTexImage2D(GL_TEXTURE_2D, 0, pixel_format, width, height, 0, pixel_format,
-                 GL_UNSIGNED_BYTE, data);
-
-    if (bGenMipmaps) {
-      glGenerateMipmap(GL_TEXTURE_2D);
-    }
-    stbi_image_free(data);
-    return true;
-  }
-
-  printf("stb_image loading error: filename=%s\n", filename);
-  return false;
-}
 
 // store dict of keys currently being pressed/held - this means you can hold
 // multiple buttons at once
@@ -287,12 +261,54 @@ void init(GLWrapper *glw) {
   beamlightdirID = glGetUniformLocation(program, "beam_light_direction");
   beamcolourID = glGetUniformLocation(program, "beam_colour");
 
+  int texSamplerLoc = glGetUniformLocation(program, "texSampler");
+  glUseProgram(program);
+  if (texSamplerLoc >= 0)
+    glUniform1i(texSamplerLoc, 1); // matches GL_TEXTURE1 used for the cow
+  glUseProgram(0);
+
   beam_colour = vec3(0.3f, 1.0f, 0.5f);
 
   ground.makeQuad();
-  ufo.makeUfo(numlats, numlongs, 8);
+
+  glGenTextures(1, &groundTexID);
+  glActiveTexture(GL_TEXTURE1);
+  if (!load_texture("assets/grass.jpg", groundTexID, true, true)) {
+    cout << "Fatal error loading texture: " << endl;
+    exit(0);
+  }
+  glActiveTexture(GL_TEXTURE0);
+
   cow.makeCow(numlats, numlongs);
+
+  // Give the cow its own texture object/unit so loading it doesn't clobber
+  // the skybox's texture, which lives in the default (id 0) texture object
+  glGenTextures(1, &cowTexID);
+  glActiveTexture(GL_TEXTURE1);
+  cow.makeCow(cowTexID);
+  glActiveTexture(GL_TEXTURE0);
+
+  ufo.makeUfo(numlats, numlongs, 8);
+
+  glGenTextures(1, &alienTexID);
+  glActiveTexture(GL_TEXTURE1);
+  alien.loadObject("assets/alien.obj", false);
+  if (!load_texture("assets/alien.png", alienTexID, true, true)) {
+    cout << "Fatal error loading texture: " << endl;
+    exit(0);
+  }
+  glActiveTexture(GL_TEXTURE0);
+
   moon.makeSphere(numlats, numlongs);
+
+  glGenTextures(1, &moonTexID);
+  glActiveTexture(GL_TEXTURE1);
+  if (!load_texture("assets/moon.jpg", moonTexID, true, true)) {
+    cout << "Fatal error loading texture: " << endl;
+    exit(0);
+  }
+  glActiveTexture(GL_TEXTURE0);
+
   skybox.makeSphere(numlats, numlongs);
 
   fog_speed = 1.f;
@@ -374,11 +390,16 @@ void display() {
     sky_model.top() =
         translate(sky_model.top(), moon_direction * moon_distance);
     sky_model.top() = scale(sky_model.top(), vec3(moon_radius));
-    glUniform3fv(emissiveID, 1, &vec3(1.0f, 1.0f, 1.0f)[0]);
-    glUniformMatrix4fv(modelID, 1, GL_FALSE, &sky_model.top()[0][0]);
 
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, moonTexID);
+
+    glUniformMatrix4fv(modelID, 1, GL_FALSE, &sky_model.top()[0][0]);
+    glUniform3fv(emissiveID, 1, &vec3(0.6f)[0]);
+
+    glUniform1ui(colourmodeID, 2);
     moon.drawSphere(drawmode);
-    glUniform3fv(emissiveID, 1, &vec3(0.f)[0]);
+    glUniform1ui(colourmodeID, colourmode);
   }
   sky_model.pop();
 
@@ -429,16 +450,47 @@ void display() {
   }
   model.pop();
 
+  // Draw alien inside ufo cockpit - drawn separately so it doesnt spin (looked
+  // bad)
+  model.push(model.top());
+  {
+    model.top() = translate(model.top(), vec3(x, y, z));
+    model.top() = scale(model.top(), vec3(model_scale / 4.f, model_scale / 4.f,
+                                          model_scale / 4.f));
+    model.top() = translate(model.top(), vec3(0, 0.12, 0));
+    model.top() = scale(model.top(), vec3(3, 3, 3));
+    model.top() = rotate(model.top(), -radians(180.f), vec3(0, 1, 0));
+    glUniformMatrix4fv(modelID, 1, GL_FALSE, &model.top()[0][0]);
+
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, alienTexID);
+    glUniform1ui(colourmodeID, 2);
+    alien.drawObject(drawmode);
+    glUniform1ui(colourmodeID, colourmode);
+  }
+  model.pop();
+
   // Draw cow in scene, in the beam of the ufo, rotating in all axis by
   // cow_spin_speed
   model.push(model.top());
   {
-    model.top() = translate(model.top(), vec3(x, y - 0.75, z));
-    model.top() = scale(model.top(), vec3(model_scale / 5.f, model_scale / 5.f,
-                                          model_scale / 5.f));
+    model.top() = translate(model.top(), vec3(x, y - 1, z));
+    model.top() =
+        scale(model.top(),
+              vec3(model_scale / 40.f, model_scale / 40.f, model_scale / 40.f));
     model.top() = rotate(model.top(), -radians(cow_spin), vec3(1, 1, 1));
+
+    // i used ai for this line to translate the cows origin to the centre
+    // instead of wherever it was before (near its feet i think)
+    model.top() = translate(model.top(), vec3(0.f, -7.07f, 1.84f));
     glUniformMatrix4fv(modelID, 1, GL_FALSE, &model.top()[0][0]);
-    cow.drawCow(model, modelID, drawmode);
+    // cow.drawCow(model, modelID, drawmode);
+
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, cowTexID);
+    glUniform1ui(colourmodeID, 2);
+    cow.drawCowModel(drawmode);
+    glUniform1ui(colourmodeID, colourmode);
   }
   model.pop();
 
@@ -454,7 +506,11 @@ void display() {
     model.top() = rotate(model.top(), -radians(90.f), vec3(1, 0, 0));
     glUniformMatrix4fv(modelID, 1, GL_FALSE, &model.top()[0][0]);
 
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, groundTexID);
+    glUniform1ui(colourmodeID, 2);
     ground.drawQuad(drawmode);
+    glUniform1ui(colourmodeID, colourmode);
   }
   model.pop();
 
