@@ -13,6 +13,7 @@ layout(location = 3) in vec2 texcoord;
 // view matrix: world space => view space (what the camera sees)
 // projection matrix: introduces perspective, FOV, clipping planes etc.
 uniform mat4 model, view, projection;
+uniform mat4 beamLightSpaceMatrix;
 
 uniform uint colourmode;
 
@@ -20,10 +21,10 @@ out vec3 N;
 out vec4 P;
 out vec4 diffuse_colour;
 out vec2 ftexcoord;
+out vec4 FragPosLightSpace_Beam;
 
 void main() {
   // this is just position, but homogenised to a vec4
-  // could also define position as vec4 in line 25 (as of writing)
   vec4 position_h = vec4(position, 1.0);
 
   if (colourmode == 1)
@@ -45,6 +46,7 @@ void main() {
   N = n_matrix * normal;
   P = mv_matrix * position_h; // Calculate vertex position in eye space
   ftexcoord = texcoord;
+  FragPosLightSpace_Beam = beamLightSpaceMatrix * model * position_h;
 
   gl_Position = projection * mv_matrix * position_h;
 }

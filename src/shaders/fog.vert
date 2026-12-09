@@ -7,7 +7,6 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec4 colour;
 
 // Uniform variables are passed in from the application
-// model matrix: local space => world space
 // view matrix: world space => view space (what the camera sees)
 // projection matrix: introduces perspective, FOV, clipping planes etc.
 uniform mat4 view, projection;
