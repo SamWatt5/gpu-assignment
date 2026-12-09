@@ -1,3 +1,5 @@
+// Author: Sam Watts
+// Spawner for fog particles
 #include "fog_particle.h"
 #include "glm/gtc/random.hpp"
 #include "wrapper_glfw.h"

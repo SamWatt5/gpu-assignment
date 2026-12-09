@@ -1,3 +1,4 @@
+// Author: Sam Watts
 // Separate shader for skybox because its not being lit by lights in the scene
 #version 420
 

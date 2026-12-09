@@ -1,3 +1,4 @@
+// Author: Sam Watts
 // Depth-only shader that transforms from local to the light's view space
 #version 420
 

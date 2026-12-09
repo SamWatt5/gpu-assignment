@@ -1,5 +1,5 @@
-// Renders and lights the fog particles - grey circular sprites, brightened
-// and tinted by the UFO beam's colour when caught in its cone
+// Author: Sam Watts
+// renders and lights fog particles
 #version 420
 
 in vec4 P;
@@ -28,8 +28,7 @@ void main() {
   float cutoff = cos(radians(20.0));
   float spotFactor = smoothstep(cutoff - 0.05, cutoff, spotCos);
 
-  // grey by default, brightened and tinted by the beam's colour when caught
-  // in its cone
+  // instead of doing real lighting, the entire particle's colour is changed
   vec3 litColour = diffuse_colour.rgb * (0.3 + spotFactor * beam_colour);
 
   float falloff = 1.0 - r2;

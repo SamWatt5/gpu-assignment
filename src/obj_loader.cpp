@@ -1,3 +1,5 @@
+// Author: Sam Watts
+// loads textures and objects (followed code from labs for this)
 #include "obj_loader.h"
 #include <iostream>
 #include <stdio.h>

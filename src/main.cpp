@@ -1,11 +1,6 @@
 // Author: Sam Watts
 // Main file for CS51012 assignment, adapted from code given in the labs
 // A scene of a UFO abducting a cow on a field
-// For part 2 i will add a ufo model into the cockpit, change the cow model, add
-// a star background, and give the moon a texture will also add some decoration
-// around the scene, such as a farmhouse, tractor, fences Will also try to give
-// the scene some fog/rain so that the beam path can be seen (this might be out
-// of scope!)
 
 /* Link to static libraries, could define these as linker inputs in the project
 settings instead if you prefer */
@@ -52,9 +47,8 @@ GLuint depth_program;
 GLuint vao; /* Vertex array (Container) object. This is the index of the VAO
                that will be the container for our buffer objects */
 
-GLuint colourmode; /* Index of a uniform to switch the colour mode in the vertex
-                      shader I've included this to show you how to pass in an
-                      unsigned integer into your vertex shader. */
+GLuint colourmode; // This got adapted to be how the shaders know to use a
+                   // texture or not
 
 /* Position and view globals */
 GLfloat angle_x, angle_inc_x, x, model_scale, z, y;
@@ -171,8 +165,6 @@ void do_key_checks() {
   if (keys[GLFW_KEY_PAGE_DOWN])
     camera_z -= 0.05f;
 
-  // ijkl moves what the camera looks at, same layout as the arrow keys move
-  // the camera itself
   if (keys['I'])
     camera_facing_y += 0.05f;
   if (keys['K'])
@@ -300,11 +292,8 @@ void RenderScene(GLuint modelID, bool isDepthPass) {
     }
     model.pop();
   }
-  // draw the farm (ground + fence) at the bottom of the scene
-  // skipped during the depth pass: the ground is a shadow receiver only, it
-  // never needs to cast a shadow, and at the moon's grazing angle its huge
-  // flat extent was competing with the UFO's own depth values and falsely
-  // shadowing it
+  // the ground doesn't produce shadows - it was causing some funny problems,
+  // but this means that the fence doesnt produce shadow either (not a big deal)
   if (!isDepthPass) {
     model.push(model.top());
     {
@@ -323,9 +312,6 @@ void RenderScene(GLuint modelID, bool isDepthPass) {
 }
 
 mat4 ComputeBeamLightSpaceMatrix() {
-  // near/far are distances along the beam's own view direction (straight
-  // down from the UFO), not absolute world heights - far needs to reach
-  // past the ground no matter how high the UFO currently is
   GLfloat near_plane = 0.1f, far_plane = y + 5.f;
   mat4 lightProjection =
       perspective(radians(50.f), 1.0f, near_plane, far_plane);
@@ -333,8 +319,6 @@ mat4 ComputeBeamLightSpaceMatrix() {
   return lightProjection * lightView;
 }
 
-// depthPass = true before the depth pre-pass (binds depth_program),
-// false before the main pass (rebinds program + shadow map texture).
 void ConfigureShaderAndMatrices(bool depthPass) {
   mat4 beamLightSpaceMatrix = ComputeBeamLightSpaceMatrix();
 
@@ -352,8 +336,6 @@ void ConfigureShaderAndMatrices(bool depthPass) {
   }
 }
 
-// Creates an FBO with only a depth attachment, for the shadow-map depth
-// pre-pass.
 void CreateDepthFBO(GLuint &fbo, GLuint &depthTex) {
   glGenFramebuffers(1, &fbo);
 
@@ -401,15 +383,11 @@ void init(GLWrapper *glw) {
   cow_spin = 0;
   cow_spin_speed = 0.5f;
   ufoSpinSpeed = ufo.rotationSpeed;
-  // Close to the default camera's forward direction (0,0,-1), with a slight
-  // upward offset so it reads as "up in the sky" rather than dead ahead -
-  // ~11 degrees off-axis, comfortably inside the 15 degree vertical half-FOV
+
   moon_direction = normalize(vec3(0.2f, 0.2f, -1.0f));
   moon_radius = 2.5f;
   moon_distance = 40.f;
 
-  // ground is only a 5x5 unit square (+-2.5 in x/z for the default
-  // model_scale), so keep these comfortably inside that
   npc_cow_positions_and_rotation = {vec4(1.2, -1, 1.0, rand() % 360),
                                     vec4(-1.0, -1, 1.2, rand() % 360),
                                     vec4(-1.2, -1, -0.9, rand() % 360)};
@@ -508,10 +486,9 @@ void init(GLWrapper *glw) {
   int shadowMapBeamLoc = glGetUniformLocation(program, "shadowMapBeam");
   glUseProgram(program);
   if (texSamplerLoc >= 0)
-    glUniform1i(texSamplerLoc, 1); // matches GL_TEXTURE1 used for the cow
+    glUniform1i(texSamplerLoc, 1);
   if (shadowMapBeamLoc >= 0)
-    glUniform1i(shadowMapBeamLoc,
-                3); // dedicated GL_TEXTURE3 for the beam's shadow map
+    glUniform1i(shadowMapBeamLoc, 3);
   glUseProgram(0);
 
   beam_colour = vec3(0.3f, 1.0f, 0.5f);
@@ -522,10 +499,6 @@ void init(GLWrapper *glw) {
   farm.makeFarm(groundTexID, fenceTexID);
   glActiveTexture(GL_TEXTURE0);
 
-  // cow.makeCow(numlats, numlongs);
-
-  // Give the cow its own texture object/unit so loading it doesn't clobber
-  // the skybox's texture, which lives in the default (id 0) texture object
   glGenTextures(1, &cowTexID);
   glActiveTexture(GL_TEXTURE1);
   cow.makeCow(cowTexID);
@@ -630,7 +603,7 @@ void display() {
   glUniform3fv(beamcolourID, 1, &beam_colour[0]);
   glUniform1f(shininessID, 1.0f);
 
-  // Draw moon in the shared sky_model stack, locked to the camera
+  // Moon and skybox are in their own model thats locked to the camera
   sky_model.push(sky_model.top());
   {
     sky_model.top() =
@@ -644,7 +617,6 @@ void display() {
     glUniform3fv(emissiveID, 1, &vec3(0.6f)[0]);
 
     glUniform1ui(colourmodeID, 2);
-    // the moon itself is emissive and shouldn't be shadowed by anything
     glUniform1i(shadowSourceID, 0);
     moon.drawSphere(drawmode);
     glUniform1ui(colourmodeID, colourmode);
@@ -656,10 +628,6 @@ void display() {
 
   // Shadow mapping technique comes from
   // https://learnopengl.com/Advanced-Lighting/Shadows/Shadow-Mapping
-  // Single shadow map from the beam (perspective) - the moon's shadow was
-  // dropped, its grazing angle made it barely visible against the ambient
-  // term anyway. shadowSource, set per-object in RenderScene, picks whether
-  // an object receives it at all.
 
   // Render beam's depth map
   glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);

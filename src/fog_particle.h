@@ -1,3 +1,4 @@
+// Author: Sam Watts
 #pragma once
 
 #include "wrapper_glfw.h"

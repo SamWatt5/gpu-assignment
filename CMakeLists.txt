@@ -72,6 +72,8 @@ FetchContent_MakeAvailable(glfw)
 # --- OS-Specific OpenGL ---
 if(APPLE)
   find_library(OPENGL_LIBRARIES OpenGL REQUIRED)
+elseif(WIN32)
+  set(OPENGL_LIBRARIES opengl32)
 elseif(UNIX AND NOT APPLE)
   find_package(OpenGL REQUIRED)
   set(OPENGL_LIBRARIES OpenGL::GL)
